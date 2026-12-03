@@ -1,5 +1,7 @@
 # TrackCatch
 
+Privacy policy: [PRIVACY.md](PRIVACY.md)
+
 Native Android app (Kotlin, Android 10+) that identifies music playing on your phone and saves it to a YouTube Music playlist.
 
 Tap **Catch Song** in the app or on the home-screen widget. TrackCatch then:
