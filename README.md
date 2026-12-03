@@ -120,6 +120,14 @@ supabase functions deploy trackcatch --no-verify-jwt
 
 ---
 
+## Exporting to Spotify
+
+Tap **Export playlist for Spotify** on the main screen. Spotify can't import files itself, so the export is made for free transfer sites such as https://www.tunemymusic.com or https://soundiiz.com:
+- **Save CSV file** saves `Track name, Artist name, Album`. On the transfer site, choose *From file* as the source and Spotify as the destination.
+- **Share as text** sends an "Artist - Title" list you can paste into the site's *text* import.
+
+The export uses TrackCatch's own clean song details where it has them. For songs added some other way, it tidies the YouTube title, removing "(Official Video)" and similar.
+
 ## Using it, and Android's limits
 
 - **Phone audio mode** shows Android's "start recording or casting?" consent screen on every catch. Android requires this and offers no "remember" option. If you're asked what to share, choose **Entire screen**. TrackCatch only records audio and never captures images.

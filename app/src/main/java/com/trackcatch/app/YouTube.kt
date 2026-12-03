@@ -244,6 +244,29 @@ class YouTubeApi(context: Context) {
             .put("resourceId", JSONObject().put("kind", "youtube#video").put("videoId", videoId))))
     }
 
+    /** Every song in a playlist: (videoId, video title, owning channel). 1 quota unit per 50 songs. */
+    fun playlistSongs(playlistId: String): List<Triple<String, String, String>> {
+        val out = mutableListOf<Triple<String, String, String>>()
+        var token: String? = ""
+        var guard = 0
+        while (token != null && guard++ < 200) {
+            val page = call("GET", "/playlistItems?part=snippet,contentDetails&maxResults=50&playlistId=" + Http.enc(playlistId) +
+                    if (token.isNotEmpty()) "&pageToken=" + Http.enc(token) else "")
+            val items = page.optJSONArray("items")
+            for (i in 0 until (items?.length() ?: 0)) {
+                val it = items!!.optJSONObject(i) ?: continue
+                val sn = it.optJSONObject("snippet") ?: continue
+                val vid = it.optJSONObject("contentDetails")?.optString("videoId")
+                    ?: sn.optJSONObject("resourceId")?.optString("videoId") ?: continue
+                val title = decode(sn.optString("title"))
+                if (title == "Deleted video" || title == "Private video") continue
+                out += Triple(vid, title, decode(sn.optString("videoOwnerChannelTitle")))
+            }
+            token = page.optString("nextPageToken").takeIf { it.isNotBlank() }
+        }
+        return out
+    }
+
     private fun clean(s: String) = s.replace(Regex("\\s*[(\\[][^)\\]]*[)\\]]"), "")
         .replace(Regex("\\s+-\\s+.*$"), "").trim()
 

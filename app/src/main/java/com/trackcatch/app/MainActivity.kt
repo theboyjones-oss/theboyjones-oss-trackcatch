@@ -30,6 +30,9 @@ class MainActivity : Activity() {
     private lateinit var accountButton: TextView
     private lateinit var playlistLine: TextView
     private lateinit var playlistButton: TextView
+    private lateinit var exportButton: TextView
+    private var pendingCsv: String? = null
+    private val reqSaveCsv = 21
     private lateinit var sourceLine: TextView
     private lateinit var historyBox: LinearLayout
 
@@ -106,6 +109,8 @@ class MainActivity : Activity() {
         playlistButton = Ui.button(c, "Choose") { startActivity(Intent(c, PlaylistActivity::class.java)) }
         r2.addView(playlistButton)
         sp.addView(r2)
+        exportButton = Ui.button(c, "Export playlist for Spotify") { exportPlaylist() }
+        sp.addView(exportButton, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 10) })
         val r3 = Ui.row(c).apply { setPadding(0, Ui.dp(c, 12), 0, 0) }
         sourceLine = Ui.text(c, "", 15f)
         r3.addView(sourceLine, Ui.weighted())
@@ -142,11 +147,13 @@ class MainActivity : Activity() {
             accountButton.text = "Disconnect"
             playlistLine.text = "Saving to: ${settings.playlistName ?: "no playlist chosen"}"
             playlistButton.visibility = View.VISIBLE
+            exportButton.visibility = if (settings.playlistId != null) View.VISIBLE else View.GONE
         } else {
             accountLine.text = "YouTube Music: not connected"
             accountButton.text = "Connect"
             playlistLine.text = "Connect YouTube Music to auto-save songs"
             playlistButton.visibility = View.GONE
+            exportButton.visibility = View.GONE
         }
         sourceLine.text = if (settings.captureMode == "mic") "Listen via: microphone" else "Listen via: phone audio + mic fallback"
         renderHistory()
@@ -201,6 +208,58 @@ class MainActivity : Activity() {
             return
         }
         connect(this, settings, auth)
+    }
+
+    private fun exportPlaylist() {
+        val id = settings.playlistId ?: return
+        val name = settings.playlistName ?: "TrackCatch"
+        Toast.makeText(this, "Reading $name…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val r = runCatching { PlaylistExport.songs(this, id) }
+            runOnUiThread {
+                r.onSuccess { songs ->
+                    if (songs.isEmpty()) { Toast.makeText(this, "$name is empty", Toast.LENGTH_LONG).show(); return@onSuccess }
+                    AlertDialog.Builder(this).setTitle("Export ${songs.size} songs")
+                        .setMessage("Spotify can't import files itself. Use a free transfer site such as tunemymusic.com or soundiiz.com: choose \"file\" (CSV) or \"text\" as the source and Spotify as the destination.")
+                        .setPositiveButton("Save CSV file") { _, _ -> saveCsv(name, PlaylistExport.csv(songs)) }
+                        .setNeutralButton("Share as text") { _, _ -> shareText(name, PlaylistExport.text(songs)) }
+                        .setNegativeButton("Cancel", null).show()
+                }.onFailure {
+                    Toast.makeText(this, "Couldn't read the playlist: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun saveCsv(name: String, csv: String) {
+        pendingCsv = csv
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("text/csv")
+            .putExtra(Intent.EXTRA_TITLE, name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim().ifBlank { "TrackCatch" } + ".csv")
+        @Suppress("DEPRECATION")
+        startActivityForResult(i, reqSaveCsv)
+    }
+
+    @Deprecated("Activity result API kept framework-only")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != reqSaveCsv) return
+        val csv = pendingCsv; pendingCsv = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null || csv == null) return
+        try {
+            contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+            Toast.makeText(this, "Saved. Upload it at tunemymusic.com → From file → Spotify", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't save: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun shareText(name: String, text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, name)
+            .putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, "Share $name"))
     }
 
     private fun chooseSource() {
