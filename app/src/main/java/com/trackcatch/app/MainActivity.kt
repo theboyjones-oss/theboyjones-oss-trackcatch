@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         r2.addView(playlistButton)
         sp.addView(r2)
         exportButton = Ui.button(c, "Export playlist for Spotify") { exportPlaylist() }
-        sp.addView(exportButton, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 10) })
+        sp.addView(exportButton, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 14); gravity = Gravity.CENTER_HORIZONTAL })
         val r3 = Ui.row(c).apply { setPadding(0, Ui.dp(c, 12), 0, 0) }
         sourceLine = Ui.text(c, "", 15f)
         r3.addView(sourceLine, Ui.weighted())
