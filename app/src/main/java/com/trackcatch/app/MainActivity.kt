@@ -26,6 +26,9 @@ class MainActivity : Activity() {
     private lateinit var resultAlbum: TextView
     private lateinit var resultOpen: TextView
     private lateinit var setupCard: LinearLayout
+    private lateinit var updateCard: LinearLayout
+    private lateinit var updateText: TextView
+    private lateinit var updateButton: TextView
     private lateinit var accountLine: TextView
     private lateinit var accountButton: TextView
     private lateinit var playlistLine: TextView
@@ -63,6 +66,19 @@ class MainActivity : Activity() {
         }, Ui.weighted())
         header.addView(Ui.button(c, "Settings") { startActivity(Intent(c, SettingsActivity::class.java)) })
         root.addView(header)
+
+        // Update banner (hidden until a newer build exists)
+        updateCard = Ui.card(c).apply { visibility = View.GONE }
+        val ur = Ui.row(c)
+        updateText = Ui.text(c, "", 14f, Ui.TEXT)
+        ur.addView(updateText, Ui.weighted())
+        updateButton = Ui.button(c, "Install", primary = true) {
+            updateButton.isEnabled = false
+            Updater.install(this) { msg -> updateText.text = msg; if (msg.startsWith("Update failed")) updateButton.isEnabled = true }
+        }
+        ur.addView(updateButton)
+        updateCard.addView(ur)
+        root.addView(updateCard, Ui.vlp(c, 16))
 
         // Setup warning (backend missing)
         setupCard = Ui.card(c).apply {
@@ -133,6 +149,15 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStatic()
         CatchState.observe(listener)
+        Thread {
+            val r = Updater.autoCheck(this)
+            runOnUiThread {
+                if (r != null) {
+                    updateText.text = "Update available: build ${r.build} (you have ${Updater.current()})"
+                    updateCard.visibility = View.VISIBLE
+                } else updateCard.visibility = View.GONE
+            }
+        }.start()
     }
 
     override fun onPause() {

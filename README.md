@@ -120,6 +120,10 @@ supabase functions deploy trackcatch --no-verify-jwt
 
 ---
 
+## Updating
+
+TrackCatch checks this repo's GitHub releases when you open it, at most every 6 hours. When a newer build exists, a banner offers **Install**. Settings also has **Check for updates**. The first time, Android asks you to allow installs from TrackCatch. After that, each update shows Android's normal "Update this app?" screen.
+
 ## Exporting to Spotify
 
 Tap **Export playlist for Spotify** on the main screen. Spotify can't import files itself, so the export is made for free transfer sites such as https://www.tunemymusic.com or https://soundiiz.com:

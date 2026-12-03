@@ -164,6 +164,32 @@ class SettingsActivity : ScreenActivity() {
         updateRedirect()
 
         content.addView(Ui.button(c, "Save", primary = true) { save(); Toast.makeText(c, "Saved", Toast.LENGTH_SHORT).show(); finish() }, Ui.vlp(c, 24))
+        content.addView(section("App updates", "You're on build ${Updater.current()}."), Ui.vlp(c, 24))
+        val updStatus = Ui.text(c, "", 13f, Ui.MUTED)
+        lateinit var updBtn: TextView
+        updBtn = Ui.button(c, "Check for updates") {
+            updStatus.setTextColor(Ui.MUTED); updStatus.text = "Checking…"
+            bg {
+                val r = runCatching { Updater.latest() }
+                runOnUiThread {
+                    val rel = r.getOrNull()
+                    when {
+                        r.isFailure || rel == null -> { updStatus.setTextColor(Ui.RED); updStatus.text = "Couldn't check: ${r.exceptionOrNull()?.message ?: "no release found"}" }
+                        rel.build <= Updater.current() -> { updStatus.setTextColor(Ui.BRIGHT); updStatus.text = "You're up to date." }
+                        else -> {
+                            updStatus.setTextColor(Ui.BRIGHT); updStatus.text = "Build ${rel.build} is available."
+                            updBtn.text = "Install build ${rel.build}"
+                            updBtn.setOnClickListener {
+                                updBtn.isEnabled = false
+                                Updater.install(this) { msg -> updStatus.text = msg; if (msg.startsWith("Update failed")) updBtn.isEnabled = true }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        content.addView(updBtn, Ui.vlp(c, 10))
+        content.addView(updStatus, Ui.vlp(c, 6))
         content.addView(Ui.text(c, "Version ${BuildConfig.VERSION_NAME}", 12f, Ui.MUTED), Ui.vlp(c, 18))
     }
 
