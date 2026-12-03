@@ -1,0 +1,5 @@
+# Minimal Supabase CLI config for deploying the TrackCatch function.
+# Google's browser redirect can't carry a Supabase JWT, so verification is off;
+# the function uses its own optional TRACKCATCH_APP_KEY check instead.
+[functions.trackcatch]
+verify_jwt = false

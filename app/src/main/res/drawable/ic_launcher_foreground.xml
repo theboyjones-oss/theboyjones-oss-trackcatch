@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- outer catch ring -->
+    <path android:strokeColor="#3CFF7A" android:strokeWidth="5"
+        android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z" />
+    <!-- music note -->
+    <path android:fillColor="#3CFF7A"
+        android:pathData="M58,38 L58,62 A7,7 0 1,1 53,55.3 L53,38 Z M58,38 L70,42 L70,48 L58,44 Z" />
+</vector>

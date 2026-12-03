@@ -1,0 +1,260 @@
+package com.trackcatch.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
+
+class MainActivity : Activity() {
+    private lateinit var settings: Settings
+    private lateinit var auth: YouTubeAuth
+    private lateinit var catchButton: CatchButtonView
+    private lateinit var status: TextView
+    private lateinit var resultCard: LinearLayout
+    private lateinit var resultStatus: TextView
+    private lateinit var resultTitle: TextView
+    private lateinit var resultArtist: TextView
+    private lateinit var resultAlbum: TextView
+    private lateinit var resultOpen: TextView
+    private lateinit var setupCard: LinearLayout
+    private lateinit var accountLine: TextView
+    private lateinit var accountButton: TextView
+    private lateinit var playlistLine: TextView
+    private lateinit var playlistButton: TextView
+    private lateinit var sourceLine: TextView
+    private lateinit var historyBox: LinearLayout
+
+    private val listener: (CatchState.Snapshot) -> Unit = { render(it) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        settings = Settings(this)
+        auth = YouTubeAuth(this)
+        CatchService.ensureChannels(this)
+        setContentView(build())
+    }
+
+    private fun build(): View {
+        val c = this
+        val root = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = Ui.dp(c, 20)
+            setPadding(p, Ui.dp(c, 28), p, Ui.dp(c, 28))
+        }
+
+        // Header
+        val header = Ui.row(c)
+        header.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Ui.text(c, "TrackCatch", 28f, Ui.TEXT, bold = true))
+            addView(Ui.text(c, "Catch it. Identify it. Save it.", 13f, Ui.MUTED))
+        }, Ui.weighted())
+        header.addView(Ui.button(c, "Settings") { startActivity(Intent(c, SettingsActivity::class.java)) })
+        root.addView(header)
+
+        // Setup warning (backend missing)
+        setupCard = Ui.card(c).apply {
+            addView(Ui.text(c, "Finish setup", 16f, Ui.BRIGHT, bold = true))
+            addView(Ui.text(c, "Add your TrackCatch backend URL in Settings so songs can be identified.", 14f, Ui.TEXT).apply { setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 10)) })
+            addView(Ui.button(c, "Open Settings", primary = true) { startActivity(Intent(c, SettingsActivity::class.java)) })
+        }
+        root.addView(setupCard, Ui.vlp(c, 16))
+
+        // Big catch button
+        catchButton = CatchButtonView(c).apply {
+            setOnClickListener { startActivity(Intent(c, CatchActivity::class.java)) }
+        }
+        root.addView(catchButton, Ui.vlp(c, 18))
+
+        status = Ui.text(c, "", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 6), 0, 0) }
+        root.addView(status, Ui.vlp(c, 4))
+
+        // Result card
+        resultCard = Ui.card(c).apply { visibility = View.GONE }
+        resultStatus = Ui.text(c, "", 12f, Ui.BRIGHT, bold = true)
+        resultTitle = Ui.text(c, "", 22f, Ui.TEXT, bold = true).apply { setPadding(0, Ui.dp(c, 4), 0, 0) }
+        resultArtist = Ui.text(c, "", 16f, Ui.TEXT)
+        resultAlbum = Ui.text(c, "", 14f, Ui.MUTED)
+        resultOpen = Ui.button(c, "Open in YouTube Music") {}
+        resultCard.addView(resultStatus)
+        resultCard.addView(resultTitle)
+        resultCard.addView(resultArtist)
+        resultCard.addView(resultAlbum)
+        resultCard.addView(resultOpen, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 12) })
+        root.addView(resultCard, Ui.vlp(c, 16))
+
+        // YouTube Music + playlist card
+        val sp = Ui.card(c)
+        val r1 = Ui.row(c)
+        accountLine = Ui.singleLine(Ui.text(c, "", 15f))
+        r1.addView(accountLine, Ui.weighted())
+        accountButton = Ui.button(c, "Connect") { toggleAccount() }
+        r1.addView(accountButton)
+        sp.addView(r1)
+        val r2 = Ui.row(c).apply { setPadding(0, Ui.dp(c, 12), 0, 0) }
+        playlistLine = Ui.singleLine(Ui.text(c, "", 15f))
+        r2.addView(playlistLine, Ui.weighted())
+        playlistButton = Ui.button(c, "Choose") { startActivity(Intent(c, PlaylistActivity::class.java)) }
+        r2.addView(playlistButton)
+        sp.addView(r2)
+        val r3 = Ui.row(c).apply { setPadding(0, Ui.dp(c, 12), 0, 0) }
+        sourceLine = Ui.text(c, "", 15f)
+        r3.addView(sourceLine, Ui.weighted())
+        r3.addView(Ui.button(c, "Change") { chooseSource() })
+        sp.addView(r3)
+        root.addView(sp, Ui.vlp(c, 16))
+
+        // Recent history
+        val histHeader = Ui.row(c)
+        histHeader.addView(Ui.text(c, "Recent catches", 17f, Ui.TEXT, bold = true), Ui.weighted())
+        histHeader.addView(Ui.button(c, "See all") { startActivity(Intent(c, HistoryActivity::class.java)) })
+        root.addView(histHeader, Ui.vlp(c, 22))
+        historyBox = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(historyBox, Ui.vlp(c, 6))
+
+        return ScrollView(c).apply { isFillViewport = true; setBackgroundColor(Ui.BLACK); addView(root) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatic()
+        CatchState.observe(listener)
+    }
+
+    override fun onPause() {
+        CatchState.remove(listener)
+        super.onPause()
+    }
+
+    private fun refreshStatic() {
+        setupCard.visibility = if (settings.isBackendConfigured) View.GONE else View.VISIBLE
+        if (auth.isConnected) {
+            accountLine.text = "YouTube Music: ${auth.displayName ?: "connected"}"
+            accountButton.text = "Disconnect"
+            playlistLine.text = "Saving to: ${settings.playlistName ?: "no playlist chosen"}"
+            playlistButton.visibility = View.VISIBLE
+        } else {
+            accountLine.text = "YouTube Music: not connected"
+            accountButton.text = "Connect"
+            playlistLine.text = "Connect YouTube Music to auto-save songs"
+            playlistButton.visibility = View.GONE
+        }
+        sourceLine.text = if (settings.captureMode == "mic") "Listen via: microphone" else "Listen via: phone audio + mic fallback"
+        renderHistory()
+    }
+
+    private fun render(s: CatchState.Snapshot) {
+        catchButton.busy = CatchState.isBusy
+        catchButton.secondsLeft = s.secondsLeft
+        catchButton.caption = when (s.phase) {
+            CatchState.Phase.IDENTIFYING -> "IDENTIFYING"
+            CatchState.Phase.SAVING -> "SAVING"
+            else -> "LISTENING · TAP TO STOP"
+        }
+        status.text = when (s.phase) {
+            CatchState.Phase.IDLE -> s.message.ifBlank { "Play music in another app, then tap Catch Song." }
+            else -> s.message
+        }
+        status.setTextColor(if (s.phase == CatchState.Phase.FAILED) Ui.RED else Ui.TEXT)
+        val e = s.result
+        if (e != null && e.title.isNotBlank()) {
+            resultCard.visibility = View.VISIBLE
+            resultStatus.text = Ui.statusLabel(e.status).uppercase()
+            resultStatus.setTextColor(Ui.statusColor(e.status))
+            resultTitle.text = e.title
+            resultArtist.text = e.artist
+            resultAlbum.text = e.album
+            resultAlbum.visibility = if (e.album.isBlank()) View.GONE else View.VISIBLE
+            resultOpen.visibility = if (e.videoId.isBlank()) View.GONE else View.VISIBLE
+            resultOpen.setOnClickListener { openVideo(this, e.videoId) }
+        } else if (s.phase != CatchState.Phase.DONE) {
+            resultCard.visibility = View.GONE
+        }
+        if (s.phase == CatchState.Phase.DONE || s.phase == CatchState.Phase.FAILED) renderHistory()
+    }
+
+    private fun renderHistory() {
+        historyBox.removeAllViews()
+        val list = History.all(this).take(5)
+        if (list.isEmpty()) {
+            historyBox.addView(Ui.text(this, "Nothing caught yet.", 14f, Ui.MUTED))
+            return
+        }
+        list.forEach { historyBox.addView(historyRow(this, it), Ui.vlp(this, 8)) }
+    }
+
+    private fun toggleAccount() {
+        if (auth.isConnected) {
+            AlertDialog.Builder(this).setTitle("Disconnect YouTube Music?")
+                .setMessage("TrackCatch will forget your Google sign-in and playlist choice.")
+                .setPositiveButton("Disconnect") { _, _ -> auth.disconnect(); refreshStatic() }
+                .setNegativeButton("Cancel", null).show()
+            return
+        }
+        connect(this, settings, auth)
+    }
+
+    private fun chooseSource() {
+        val options = arrayOf("Phone audio, with microphone fallback (recommended)", "Microphone only")
+        AlertDialog.Builder(this).setTitle("Listen via")
+            .setSingleChoiceItems(options, if (settings.captureMode == "mic") 1 else 0) { d, which ->
+                settings.captureMode = if (which == 1) "mic" else "auto"
+                d.dismiss(); refreshStatic()
+            }.show()
+    }
+
+    companion object {
+        fun connect(a: Activity, settings: Settings, auth: YouTubeAuth) {
+            if (!settings.isBackendConfigured) {
+                Toast.makeText(a, "Set the backend URL in Settings first (it handles Google sign-in)", Toast.LENGTH_LONG).show()
+                a.startActivity(Intent(a, SettingsActivity::class.java))
+                return
+            }
+            Toast.makeText(a, "Opening Google sign-in…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val uri = runCatching { auth.buildAuthorizeUri() }
+                a.runOnUiThread {
+                    uri.onSuccess {
+                        try { a.startActivity(Intent(Intent.ACTION_VIEW, it)) }
+                        catch (e: Exception) { Toast.makeText(a, "No browser available to sign in", Toast.LENGTH_LONG).show() }
+                    }.onFailure {
+                        val msg = if (it is HttpException && it.code == 401) "The backend rejected the app key (check Settings)." else it.message
+                        Toast.makeText(a, "Couldn't start sign-in: $msg", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
+
+        fun openVideo(a: Activity, videoId: String) {
+            try {
+                a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(youTubeMusicLink(videoId))))
+            } catch (e: Exception) {
+                Toast.makeText(a, "No app can open YouTube Music links", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        fun historyRow(a: Activity, e: HistoryEntry): View {
+            val row = Ui.card(a).apply { setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10)) }
+            val title = if (e.title.isNotBlank()) "${e.title} — ${e.artist}" else Ui.statusLabel(e.status)
+            row.addView(Ui.singleLine(Ui.text(a, title, 15f, Ui.TEXT, bold = true)))
+            val whenText = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(e.time))
+            val sub = listOf(Ui.statusLabel(e.status), whenText, e.source).filter { it.isNotBlank() }.joinToString(" · ")
+            row.addView(Ui.singleLine(Ui.text(a, sub, 12f, Ui.statusColor(e.status))))
+            if (e.message.isNotBlank() && e.title.isBlank()) row.addView(Ui.text(a, e.message, 13f, Ui.MUTED))
+            if (e.videoId.isNotBlank()) {
+                row.isClickable = true
+                row.setOnClickListener { openVideo(a, e.videoId) }
+            }
+            return row
+        }
+    }
+}
