@@ -21,7 +21,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
         versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
-        buildConfigField("String", "DEFAULT_BACKEND_URL", "\"${cfg("TRACKCATCH_BACKEND_URL")}\"")
+        val backend = cfg("TRACKCATCH_BACKEND_URL").ifBlank { "https://kjlmxqibspcevbolopmx.supabase.co/functions/v1/trackcatch" }
+        buildConfigField("String", "DEFAULT_BACKEND_URL", "\"$backend\"")
     }
 
     // One permanent key so every build installs as an update over the last one.
