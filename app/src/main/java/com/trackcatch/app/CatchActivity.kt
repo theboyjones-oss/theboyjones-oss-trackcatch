@@ -19,10 +19,17 @@ class CatchActivity : Activity() {
     private val reqPerms = 11
     private val reqProjection = 12
     private lateinit var settings: Settings
+    private var identifyOnly = false
+
+    companion object {
+        /** Starts Identify Song: find the song, then ask before saving it. */
+        const val EXTRA_IDENTIFY_ONLY = "identifyOnly"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = Settings(this)
+        identifyOnly = intent.getBooleanExtra(EXTRA_IDENTIFY_ONLY, false)
         if (savedInstanceState != null) return
 
         if (CatchState.isBusy) {
@@ -78,10 +85,11 @@ class CatchActivity : Activity() {
     }
 
     private fun startCatch(resultCode: Int, data: Intent?) {
-        CatchState.update(CatchState.Snapshot(CatchState.Phase.LISTENING, 30, "Starting…"))
+        CatchState.update(CatchState.Snapshot(CatchState.Phase.LISTENING, 30, "Starting…", identifyOnly = identifyOnly))
         val i = Intent(this, CatchService::class.java)
             .setAction(CatchService.ACTION_START)
             .putExtra(CatchService.EXTRA_RESULT_CODE, resultCode)
+            .putExtra(CatchService.EXTRA_IDENTIFY_ONLY, identifyOnly)
         if (data != null) i.putExtra(CatchService.EXTRA_PROJECTION_DATA, data)
         startForegroundService(i)
         // Stay (invisibly) in the foreground a moment so Android grants the service "while in use" mic access.

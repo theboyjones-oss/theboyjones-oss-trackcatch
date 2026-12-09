@@ -31,6 +31,8 @@ class CatchService : Service() {
         const val ACTION_STOP = "com.trackcatch.app.STOP"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_PROJECTION_DATA = "projectionData"
+        /** Identify Song: find the song but don't save it; the app then asks whether to save. */
+        const val EXTRA_IDENTIFY_ONLY = "identifyOnly"
 
         private const val LISTEN_SECONDS = 30
         private const val FIRST_ATTEMPT_AT = 5.0      // seconds of audio before the first attempt
@@ -59,6 +61,7 @@ class CatchService : Service() {
     @Volatile private var cancelled = false
     private var worker: Thread? = null
     private var capture: AudioCapture? = null
+    @Volatile private var identifyOnly = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,6 +79,7 @@ class CatchService : Service() {
                     intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                identifyOnly = intent.getBooleanExtra(EXTRA_IDENTIFY_ONLY, false)
                 begin(resultCode, data)
             }
             else -> stopSelf()
@@ -185,7 +189,7 @@ class CatchService : Service() {
 
         cap.stop(); capture = null
         if (cancelled) {
-            CatchState.update(CatchState.Snapshot(Phase.IDLE, 0, "Cancelled"))
+            CatchState.update(CatchState.Snapshot(Phase.IDLE, 0, "Cancelled", identifyOnly = identifyOnly))
             return
         }
         // One last try with the final seconds of audio, if we have new material.
@@ -206,47 +210,22 @@ class CatchService : Service() {
     }
 
     private fun handleMatch(r: Recognition, source: String) {
-        val settings = Settings(this)
         val base = HistoryEntry(System.currentTimeMillis(), "IDENTIFIED", r.title, r.artist, r.album, source = source)
-        publish(Phase.SAVING, 0, "Found: ${r.title} — ${r.artist}")
-
-        val auth = YouTubeAuth(this)
-        val playlistId = settings.playlistId
-        if (!auth.isConnected) { finishWith(base.copy(message = "Identified. Connect YouTube Music to save songs automatically.")); return }
-        if (playlistId == null) { finishWith(base.copy(message = "Identified. Choose a YouTube Music playlist to save songs automatically.")); return }
-
-        try {
-            val api = YouTubeApi(this)
-            val video = api.findSong(r.title, r.artist, r.youtubeId)
-            if (video == null) {
-                finishWith(base.copy(status = "NOT_ON_YOUTUBE", message = "Identified, but couldn't find a matching song on YouTube Music."))
-                return
-            }
-            val found = base.copy(videoId = video.id, playlistName = settings.playlistName ?: "")
-            if (api.playlistContains(playlistId, video, r.title, r.artist)) {
-                finishWith(found.copy(status = "ALREADY_IN_PLAYLIST", message = "Already in ${settings.playlistName}."))
-            } else {
-                api.addToPlaylist(playlistId, video.id)
-                finishWith(found.copy(status = "ADDED", message = "Added to ${settings.playlistName}."))
-            }
-        } catch (e: YouTubeNotConnected) {
-            finishWith(base.copy(message = "Identified, but ${e.message?.replaceFirstChar { it.lowercase() }}"))
-        } catch (e: YouTubeQuotaExceeded) {
-            finishWith(base.copy(message = "Identified, but not saved: ${e.message}"))
-        } catch (e: YouTubeNoChannel) {
-            finishWith(base.copy(message = "Identified, but not saved. ${e.message}"))
-        } catch (e: HttpException) {
-            val why = if (e.code == 403) "YouTube refused access (403). Check you're a test user on the Google Cloud consent screen." else friendly(e)
-            finishWith(base.copy(message = "Identified, but saving to YouTube Music failed: $why"))
-        } catch (e: Exception) {
-            finishWith(base.copy(message = "Identified, but saving to YouTube Music failed: ${friendly(e)}"))
+        if (identifyOnly) {
+            // Don't save: remember the song so the app can ask "Save to playlist?"
+            PendingSave.set(this, base, r.youtubeId)
+            finishWith(base.copy(message = "Identified. Save it to your playlist?"))
+            return
         }
+        publish(Phase.SAVING, 0, "Found: ${r.title} — ${r.artist}")
+        finishWith(SongSaver.save(this, base, r.youtubeId))
     }
 
     private fun publish(phase: Phase, secondsLeft: Int, message: String) {
-        CatchState.update(CatchState.Snapshot(phase, secondsLeft, message))
+        CatchState.update(CatchState.Snapshot(phase, secondsLeft, message, identifyOnly = identifyOnly))
         val title = when (phase) {
             Phase.IDENTIFYING -> "Identifying… ${secondsLeft}s left"
+            Phase.LISTENING -> if (identifyOnly) "Identifying song… ${secondsLeft}s left" else "Listening… ${secondsLeft}s left"
             Phase.SAVING -> "Saving to YouTube Music…"
             else -> "Listening… ${secondsLeft}s left"
         }
@@ -257,7 +236,7 @@ class CatchService : Service() {
     private fun finishWith(e: HistoryEntry) {
         History.add(this, e)
         val ok = e.status in setOf("ADDED", "ALREADY_IN_PLAYLIST", "IDENTIFIED", "NOT_ON_YOUTUBE")
-        CatchState.update(CatchState.Snapshot(if (ok) Phase.DONE else Phase.FAILED, 0, e.message, e))
+        CatchState.update(CatchState.Snapshot(if (ok) Phase.DONE else Phase.FAILED, 0, e.message, e, identifyOnly))
         val headline = when (e.status) {
             "ADDED" -> "Saved: ${e.title}"
             "ALREADY_IN_PLAYLIST" -> "Already saved: ${e.title}"
@@ -283,6 +262,14 @@ class CatchService : Service() {
             val open = PendingIntent.getActivity(this, 3,
                 Intent(Intent.ACTION_VIEW, Uri.parse(youTubeMusicLink(e.videoId))), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             b.addAction(Notification.Action.Builder(null, "Open in YouTube Music", open).build())
+        }
+        if (identifyOnly && e.status == "IDENTIFIED" && PendingSave.get(this)?.entry?.time == e.time) {
+            val ask = PendingIntent.getActivity(this, 4,
+                Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_ASK_SAVE)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null, "Save to playlist", ask).build())
+            b.setContentIntent(ask)
         }
         getSystemService(NotificationManager::class.java)!!.notify(NOTIF_RESULT, b.build())
     }

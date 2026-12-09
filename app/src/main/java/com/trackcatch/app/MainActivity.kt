@@ -18,6 +18,10 @@ class MainActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var auth: YouTubeAuth
     private lateinit var catchButton: CatchButtonView
+    private lateinit var identifyButton: TextView
+    private lateinit var resultSave: TextView
+    private var saving = false
+    private var askOnResume = false
     private lateinit var status: TextView
     private lateinit var resultCard: LinearLayout
     private lateinit var resultStatus: TextView
@@ -47,6 +51,12 @@ class MainActivity : Activity() {
         auth = YouTubeAuth(this)
         CatchService.ensureChannels(this)
         setContentView(build())
+        askOnResume = intent?.action == ACTION_ASK_SAVE
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.action == ACTION_ASK_SAVE) askSave()
     }
 
     private fun build(): View {
@@ -94,6 +104,14 @@ class MainActivity : Activity() {
         }
         root.addView(catchButton, Ui.vlp(c, 18))
 
+        // Identify only: find the song, then ask before saving it
+        identifyButton = Ui.button(c, "Identify Song") {
+            startActivity(Intent(c, CatchActivity::class.java).putExtra(CatchActivity.EXTRA_IDENTIFY_ONLY, true))
+        }
+        root.addView(identifyButton, LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = Ui.dp(c, 12); gravity = Gravity.CENTER_HORIZONTAL
+        })
+
         status = Ui.text(c, "", 15f, Ui.TEXT).apply { gravity = Gravity.CENTER; setPadding(0, Ui.dp(c, 6), 0, 0) }
         root.addView(status, Ui.vlp(c, 4))
 
@@ -104,10 +122,12 @@ class MainActivity : Activity() {
         resultArtist = Ui.text(c, "", 16f, Ui.TEXT)
         resultAlbum = Ui.text(c, "", 14f, Ui.MUTED)
         resultOpen = Ui.button(c, "Open in YouTube Music") {}
+        resultSave = Ui.button(c, "Save to playlist", primary = true) { askSave() }
         resultCard.addView(resultStatus)
         resultCard.addView(resultTitle)
         resultCard.addView(resultArtist)
         resultCard.addView(resultAlbum)
+        resultCard.addView(resultSave, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 12) })
         resultCard.addView(resultOpen, LinearLayout.LayoutParams(-2, -2).apply { topMargin = Ui.dp(c, 12) })
         root.addView(resultCard, Ui.vlp(c, 16))
 
@@ -149,6 +169,7 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStatic()
         CatchState.observe(listener)
+        if (askOnResume) { askOnResume = false; askSave() }
         Thread {
             val r = Updater.autoCheck(this)
             runOnUiThread {
@@ -187,13 +208,15 @@ class MainActivity : Activity() {
     private fun render(s: CatchState.Snapshot) {
         catchButton.busy = CatchState.isBusy
         catchButton.secondsLeft = s.secondsLeft
-        catchButton.caption = when (s.phase) {
-            CatchState.Phase.IDENTIFYING -> "IDENTIFYING"
-            CatchState.Phase.SAVING -> "SAVING"
+        catchButton.caption = when {
+            s.phase == CatchState.Phase.SAVING -> "SAVING"
+            s.identifyOnly -> "IDENTIFY · TAP TO STOP"
+            s.phase == CatchState.Phase.IDENTIFYING -> "IDENTIFYING"
             else -> "LISTENING · TAP TO STOP"
         }
+        identifyButton.visibility = if (CatchState.isBusy) View.GONE else View.VISIBLE
         status.text = when (s.phase) {
-            CatchState.Phase.IDLE -> s.message.ifBlank { "Play music in another app, then tap Catch Song." }
+            CatchState.Phase.IDLE -> s.message.ifBlank { "Play music, then tap Catch Song to identify and save it, or Identify Song to choose afterwards." }
             else -> s.message
         }
         status.setTextColor(if (s.phase == CatchState.Phase.FAILED) Ui.RED else Ui.TEXT)
@@ -208,6 +231,13 @@ class MainActivity : Activity() {
             resultAlbum.visibility = if (e.album.isBlank()) View.GONE else View.VISIBLE
             resultOpen.visibility = if (e.videoId.isBlank()) View.GONE else View.VISIBLE
             resultOpen.setOnClickListener { openVideo(this, e.videoId) }
+            val pending = PendingSave.get(this)
+            val waiting = e.status == "IDENTIFIED" && pending?.entry?.time == e.time
+            resultSave.visibility = if (waiting) View.VISIBLE else View.GONE
+            resultSave.text = if (saving) "Saving…" else "Save to playlist"
+            resultSave.isEnabled = !saving
+            // Identify Song just found this: ask once whether to save it.
+            if (waiting && s.identifyOnly && s.phase == CatchState.Phase.DONE && pending?.asked == false) askSave()
         } else if (s.phase != CatchState.Phase.DONE) {
             resultCard.visibility = View.GONE
         }
@@ -296,7 +326,46 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    /** "Save to playlist?" for the song from the last Identify Song. */
+    private fun askSave() {
+        if (isFinishing || saving) return
+        val p = PendingSave.get(this)
+        if (p == null) { Toast.makeText(this, "No identified song is waiting to be saved", Toast.LENGTH_SHORT).show(); return }
+        PendingSave.markAsked(this)
+        val song = "${p.entry.title} — ${p.entry.artist}"
+        val d = AlertDialog.Builder(this).setTitle("Save this song?")
+        when {
+            !auth.isConnected -> d.setMessage("$song\n\nConnect YouTube Music first, then tap Save to playlist.")
+                .setPositiveButton("Connect") { _, _ -> connect(this, settings, auth) }
+            settings.playlistId == null -> d.setMessage("$song\n\nChoose a YouTube Music playlist first, then tap Save to playlist.")
+                .setPositiveButton("Choose playlist") { _, _ -> startActivity(Intent(this, PlaylistActivity::class.java)) }
+            else -> d.setMessage("$song\n\nAdd it to ${settings.playlistName}?")
+                .setPositiveButton("Save") { _, _ -> saveNow(p) }
+        }
+        d.setNegativeButton("Not now", null).show()
+    }
+
+    private fun saveNow(p: PendingSave.Item) {
+        saving = true
+        render(CatchState.current)
+        status.text = "Saving to ${settings.playlistName}…"
+        Thread {
+            val r = SongSaver.save(this, p.entry, p.youtubeHint)
+            History.replace(this, p.entry.time, r)
+            if (r.status != "IDENTIFIED") PendingSave.clear(this)
+            runOnUiThread {
+                saving = false
+                CatchState.update(CatchState.Snapshot(CatchState.Phase.DONE, 0, r.message, r, identifyOnly = true))
+                Settings(this).lastWidgetText = "${r.title} — ${r.artist}"
+                CatchWidgetProvider.refresh(this, Settings(this).lastWidgetText, busy = false)
+                Toast.makeText(this, r.message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
     companion object {
+        const val ACTION_ASK_SAVE = "com.trackcatch.app.ASK_SAVE"
+
         fun connect(a: Activity, settings: Settings, auth: YouTubeAuth) {
             if (!settings.isBackendConfigured) {
                 Toast.makeText(a, "Set the backend URL in Settings first (it handles Google sign-in)", Toast.LENGTH_LONG).show()

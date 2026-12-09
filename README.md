@@ -33,6 +33,7 @@ Tap **Catch Song** in the app or on the home-screen widget. TrackCatch then:
 | Success and failure notifications, with "Open in YouTube Music" | Done | `CatchService.finishWith` |
 | Dark black / deep green / bright green theme | Done | `res/values/styles.xml`, `Ui.kt` |
 | Finds the best version of each song (prefers the "Artist - Topic" official audio) | Done | `YouTubeApi.findSong` |
+| **Identify Song** button: identifies only, then asks "Save this song?" (dialog, result-card button, or notification action) | Done | `MainActivity.askSave`, `Save.kt` |
 
 The app uses only the Android framework, with no AndroidX libraries, so the build is small and has few things that can break.
 

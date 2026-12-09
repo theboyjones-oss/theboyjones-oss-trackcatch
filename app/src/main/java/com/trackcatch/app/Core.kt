@@ -190,6 +190,16 @@ object History {
         file(c).writeText(arr.toString())
     }
 
+    /** Replaces the entry recorded at [time] (or adds it if it has gone). */
+    @Synchronized
+    fun replace(c: Context, time: Long, e: HistoryEntry) {
+        val old = all(c)
+        val list = if (old.any { it.time == time }) old.map { if (it.time == time) e else it } else listOf(e) + old
+        val arr = JSONArray()
+        list.take(MAX).forEach { arr.put(it.toJson()) }
+        file(c).writeText(arr.toString())
+    }
+
     @Synchronized
     fun clear(c: Context) { file(c).delete() }
 }
@@ -203,6 +213,8 @@ object CatchState {
         val secondsLeft: Int = 0,
         val message: String = "",
         val result: HistoryEntry? = null,
+        /** True for Identify Song: find the song, then ask before saving it. */
+        val identifyOnly: Boolean = false,
     )
 
     private val main = Handler(Looper.getMainLooper())
