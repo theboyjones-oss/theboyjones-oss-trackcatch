@@ -19,7 +19,7 @@ Tap **Catch Song** in the app or on the home-screen widget. TrackCatch then:
 | Area | Status | Where |
 |---|---|---|
 | Big Catch Song button with 30 s countdown ring | Done | `MainActivity.kt`, `Ui.kt` |
-| Home-screen widget that starts and stops a catch directly | Done | `CatchWidgetProvider.kt`, `CatchActivity.kt` |
+| Home-screen widget: **Identify** (asks before saving, with a Save button on the notification) and **Catch & Save**, or Stop while listening | Done | `CatchWidgetProvider.kt`, `CatchActivity.kt` |
 | Playback capture through the MediaProjection consent screen | Done | `CatchActivity.kt`, `Audio.kt` |
 | Microphone fallback, automatic when captured phone audio is silent | Done | `CatchService.kt` |
 | Microphone-only mode | Done | Main screen, under "Listen via" |

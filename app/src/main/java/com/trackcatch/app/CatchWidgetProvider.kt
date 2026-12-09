@@ -6,9 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 
-/** Home-screen widget: the button starts a catch directly (or stops one in progress). */
+/** Home-screen widget: Identify (ask before saving) and Catch & Save (saves straight away), or Stop while listening. */
 class CatchWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         refresh(context, Settings(context).lastWidgetText, CatchState.isBusy)
@@ -24,6 +25,12 @@ class CatchWidgetProvider : AppWidgetProvider() {
                 Intent(context, CatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val identifyIntent = PendingIntent.getActivity(
+                context, 12,
+                Intent(context, CatchActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(CatchActivity.EXTRA_IDENTIFY_ONLY, true),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val openIntent = PendingIntent.getActivity(
                 context, 11,
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -31,8 +38,11 @@ class CatchWidgetProvider : AppWidgetProvider() {
             )
             val views = RemoteViews(context.packageName, R.layout.catch_widget).apply {
                 setTextViewText(R.id.widget_status, status)
-                setTextViewText(R.id.widget_catch, if (busy) "Stop" else "Catch Song")
+                setTextViewText(R.id.widget_catch, if (busy) "Stop" else "Catch & Save")
                 setOnClickPendingIntent(R.id.widget_catch, catchIntent)
+                // Identify only finds the song; the notification then offers "Save to playlist".
+                setViewVisibility(R.id.widget_identify, if (busy) View.GONE else View.VISIBLE)
+                setOnClickPendingIntent(R.id.widget_identify, identifyIntent)
                 setOnClickPendingIntent(R.id.widget_root, openIntent)
             }
             manager.updateAppWidget(ids, views)

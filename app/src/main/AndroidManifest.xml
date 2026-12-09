@@ -71,6 +71,7 @@
             android:foregroundServiceType="mediaProjection|microphone" />
 
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+        <receiver android:name=".SaveReceiver" android:exported="false" />
 
         <receiver
             android:name=".CatchWidgetProvider"

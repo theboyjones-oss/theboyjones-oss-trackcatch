@@ -264,12 +264,18 @@ class CatchService : Service() {
             b.addAction(Notification.Action.Builder(null, "Open in YouTube Music", open).build())
         }
         if (identifyOnly && e.status == "IDENTIFIED" && PendingSave.get(this)?.entry?.time == e.time) {
+            // Tapping the notification opens the app's "Save this song?" question;
+            // the action button saves straight away without opening the app.
             val ask = PendingIntent.getActivity(this, 4,
                 Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_ASK_SAVE)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(Notification.Action.Builder(null, "Save to playlist", ask).build())
+            val save = PendingIntent.getBroadcast(this, 6,
+                Intent(this, SaveReceiver::class.java).setAction(SaveReceiver.ACTION_SAVE),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null, "Save to playlist", save).build())
             b.setContentIntent(ask)
+            b.setContentText("Tap Save to playlist to add it, or ignore to skip.")
         }
         getSystemService(NotificationManager::class.java)!!.notify(NOTIF_RESULT, b.build())
     }
