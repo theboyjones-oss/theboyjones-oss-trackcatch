@@ -169,6 +169,7 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStatic()
         CatchState.observe(listener)
+        if (!CatchState.isBusy) CatchWidgetProvider.refresh(this, settings.lastWidgetText, busy = false)
         if (askOnResume) { askOnResume = false; askSave() }
         Thread {
             val r = Updater.autoCheck(this)

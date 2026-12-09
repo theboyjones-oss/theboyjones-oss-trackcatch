@@ -9,10 +9,16 @@ import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
 
-/** Home-screen widget: Identify (ask before saving) and Catch & Save (saves straight away), or Stop while listening. */
+/** Home-screen widget: Identify Song (asks before saving) and Catch Song (saves straight away), or Stop while listening. */
 class CatchWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         refresh(context, Settings(context).lastWidgetText, CatchState.isBusy)
+    }
+
+    /** Redraw after the app is updated, so the new buttons appear without re-adding the widget. */
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) refresh(context, Settings(context).lastWidgetText, CatchState.isBusy)
     }
 
     companion object {
@@ -38,7 +44,7 @@ class CatchWidgetProvider : AppWidgetProvider() {
             )
             val views = RemoteViews(context.packageName, R.layout.catch_widget).apply {
                 setTextViewText(R.id.widget_status, status)
-                setTextViewText(R.id.widget_catch, if (busy) "Stop" else "Catch & Save")
+                setTextViewText(R.id.widget_catch, if (busy) "Stop" else "Catch Song")
                 setOnClickPendingIntent(R.id.widget_catch, catchIntent)
                 // Identify only finds the song; the notification then offers "Save to playlist".
                 setViewVisibility(R.id.widget_identify, if (busy) View.GONE else View.VISIBLE)
