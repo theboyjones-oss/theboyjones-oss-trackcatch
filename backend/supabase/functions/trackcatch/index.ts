@@ -9,7 +9,9 @@
 //   POST /google-refresh    -> { refresh_token } -> fresh access token (adds client secret)
 //
 // Secrets (set with `supabase secrets set ...`, never in the APK):
-//   RECOGNITION_PROVIDER   "audd" (default) or "acrcloud"
+//   RECOGNITION_PROVIDER   "audiotag", "audd" or "acrcloud". If unset: audiotag when
+//                          AUDIOTAG_API_KEY is set, otherwise audd.
+//   AUDIOTAG_API_KEY       for AudioTag.info (free plan: 3 hours of audio a month, non-commercial)
 //   AUDD_API_TOKEN         for AudD
 //   ACR_HOST, ACR_ACCESS_KEY, ACR_ACCESS_SECRET   for ACRCloud
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET          Google Cloud OAuth "Web application" client
@@ -18,7 +20,9 @@
 // Deploy with JWT verification OFF (Google's browser redirect cannot send a Supabase JWT):
 //   supabase functions deploy trackcatch --no-verify-jwt
 
-const PROVIDER = (Deno.env.get("RECOGNITION_PROVIDER") ?? "audd").toLowerCase();
+const PROVIDER = (
+  Deno.env.get("RECOGNITION_PROVIDER") || (Deno.env.get("AUDIOTAG_API_KEY") ? "audiotag" : "audd")
+).toLowerCase();
 const APP_KEY = Deno.env.get("TRACKCATCH_APP_KEY") ?? "";
 const GOOGLE_CLIENT_ID = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
 const GOOGLE_CLIENT_SECRET = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
@@ -28,6 +32,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 function providerConfigured(): boolean {
+  if (PROVIDER === "audiotag") return !!Deno.env.get("AUDIOTAG_API_KEY");
   if (PROVIDER === "acrcloud") {
     return !!(Deno.env.get("ACR_HOST") && Deno.env.get("ACR_ACCESS_KEY") && Deno.env.get("ACR_ACCESS_SECRET"));
   }
@@ -67,6 +72,42 @@ async function recognizeAudd(audio: Uint8Array<ArrayBuffer>): Promise<Match> {
     score: null, // AudD only returns a result when it is a match
     provider: "audd",
   };
+}
+
+// AudioTag.info: upload starts an async job, then poll get_result with the returned token.
+async function recognizeAudioTag(audio: Uint8Array<ArrayBuffer>): Promise<Match> {
+  const apikey = Deno.env.get("AUDIOTAG_API_KEY")!;
+  const url = "https://audiotag.info/api";
+  const form = new FormData();
+  form.append("apikey", apikey);
+  form.append("action", "identify");
+  form.append("file", new Blob([audio], { type: "audio/wav" }), "clip.wav");
+  const start = await (await fetch(url, { method: "POST", body: form })).json();
+  if (!start?.success || !start?.token) throw new Error(`AudioTag error: ${start?.error ?? "no token"}`);
+
+  const deadline = Date.now() + 18_000; // the app waits 25 s per attempt
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 700));
+    const body = new URLSearchParams({ apikey, action: "get_result", token: start.token });
+    const res = await (await fetch(url, { method: "POST", body })).json();
+    if (!res?.success) throw new Error(`AudioTag error: ${res?.error ?? "unknown"}`);
+    if (res.result === "wait") continue;
+    if (res.result !== "found") return { matched: false, provider: "audiotag" };
+    const best = [...(res.data ?? [])].sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))[0];
+    const t = best?.tracks?.[0];
+    if (!t) return { matched: false, provider: "audiotag" };
+    return {
+      matched: true,
+      title: String(t[0] ?? ""),
+      artist: String(t[1] ?? ""),
+      album: String(t[2] ?? ""),
+      youtubeId: null,
+      isrc: null,
+      score: null, // AudioTag only reports "found" for matches; its confidence scale isn't documented
+      provider: "audiotag",
+    };
+  }
+  return { matched: false, provider: "audiotag" }; // still processing: treat as no match this attempt
 }
 
 async function hmacSha1Base64(secret: string, message: string): Promise<string> {
@@ -181,7 +222,9 @@ Deno.serve(async (req) => {
     if (audio.length < 1000) return json({ error: "Audio clip too short" }, 400);
     if (audio.length > MAX_BYTES) return json({ error: "Audio clip too large" }, 413);
     try {
-      const match = PROVIDER === "acrcloud" ? await recognizeAcr(audio) : await recognizeAudd(audio);
+      const match = PROVIDER === "acrcloud" ? await recognizeAcr(audio)
+        : PROVIDER === "audiotag" ? await recognizeAudioTag(audio)
+        : await recognizeAudd(audio);
       return json(match);
     } catch (e) {
       return json({ error: String((e as Error).message ?? e) }, 502);
